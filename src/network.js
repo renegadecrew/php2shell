@@ -141,7 +141,7 @@ function requestHostPinned(
       port,
       method: 'GET',
       path: requestPath,
-      timeout: 4000,
+      timeout: 10000,
       headers: {
         'user-agent': 'php2shell-blue-team-inventory/1.0',
         accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.5',
@@ -181,7 +181,7 @@ function requestHostPinned(
     };
 
     if (signal) signal.addEventListener('abort', onAbort, { once: true });
-    request.on('timeout', () => request.destroy(new Error('Request timeout (4s).')));
+    request.on('timeout', () => request.destroy(new Error('Request timeout (10s).')));
     request.on('error', fail);
     request.end();
   });
