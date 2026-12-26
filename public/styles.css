@@ -14,6 +14,10 @@
   box-sizing: border-box;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 body {
   margin: 0;
   background: radial-gradient(ellipse at 50% 0%, #182230 0, transparent 48%), var(--bg);
@@ -267,26 +271,33 @@ button:disabled {
   font-size: 11px;
 }
 
-.disclaimer {
-  display: flex;
-  align-items: start;
-  gap: 11px;
-  padding: 14px;
-  border: 1px solid #4b3038;
-  background: #19151b;
-  border-radius: 7px;
+.result-summary {
+  margin: 0 0 16px;
   color: #b5c7c5;
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.5;
 }
 
-.disclaimer span {
-  color: var(--accent);
-  font-size: 16px;
+.warning-panel {
+  margin: 0 0 16px;
 }
 
-.disclaimer p {
-  margin: 0;
+.warning-card {
+  padding: 14px;
+  border: 1px solid #665744;
+  border-radius: 8px;
+  background: #201c17;
+}
+
+.warning-card + .warning-card {
+  margin-top: 8px;
+}
+
+.warning-card p {
+  margin: 8px 0 0;
+  color: #f0c674;
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 .target-assessment {
@@ -330,6 +341,11 @@ button:disabled {
   color: #d89b9d;
 }
 
+.target-verdict[data-state="warning_unverified"] {
+  border-color: #665744;
+  color: var(--amber);
+}
+
 .target-verdict[data-state="unknown"],
 .target-verdict[data-state="unreachable"],
 .target-verdict[data-state="not_checked"] {
@@ -337,24 +353,10 @@ button:disabled {
   color: #aab4bf;
 }
 
-.target-facts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 22px;
-  margin-top: 14px;
-  color: #8f9cab;
-  font: 10px 'DM Mono', monospace;
-}
-
-.target-facts strong {
-  color: #edf2f7;
-  font-weight: 500;
-}
-
 .target-note {
   margin: 12px 0 0;
   color: #9ba8b5;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.5;
 }
 
@@ -392,6 +394,52 @@ button:disabled {
   font-size: 11px;
   color: var(--amber);
   padding: 10px 0;
+}
+
+.inventory-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.inventory-toolbar input {
+  flex: 1;
+  height: 34px;
+  padding: 0 11px;
+  border: 1px solid #344150;
+  border-radius: 6px;
+  background: #0d131a;
+  color: var(--text);
+  font: 11px 'DM Mono', monospace;
+  outline: 0;
+}
+
+.inventory-toolbar input:focus {
+  border-color: var(--accent);
+}
+
+.inventory-count {
+  color: #9aabba;
+  font: 10px 'DM Mono', monospace;
+  white-space: nowrap;
+}
+
+.inventory-more {
+  display: flex;
+  justify-content: center;
+  margin-top: 10px;
+}
+
+.inventory-more button {
+  height: 34px;
+  padding: 0 12px;
+  background: #18232d;
+  border: 1px solid #344150;
+  color: #c2cfda;
+  font-size: 10px;
+  gap: 0;
 }
 
 .table-wrap {

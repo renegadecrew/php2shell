@@ -19,6 +19,9 @@ let currentData = null;
 let activeScanId = null;
 let activeEventSource = null;
 let activeFilterMode = 'all';
+let inventoryVisible = 50;
+const inventoryFilterInput = document.querySelector('#inventory-filter');
+const inventoryMoreButton = document.querySelector('#inventory-more');
 
 function escapeText(value) {
   return String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
@@ -37,8 +40,18 @@ function updateProgressUi(state) {
   progressBar.value = Math.min(checked, progressBar.max);
   progressCount.textContent = total ? `${checked}/${total}` : '';
   if (state.phase === 'enumerating') progressLabel.textContent = 'Querying CT sources…';
-  else if (state.phase === 'discovered') progressLabel.textContent = `${state.discovered} hosts found; preparing probes…`;
-  else if (state.phase === 'checking') progressLabel.textContent = `Round ${state.round || 1}/${state.rounds || 1} · Batch ${state.batch}/${state.batches} · ${state.batchCompleted || 0}/${state.batchTotal || 0}`;
+  else if (state.phase === 'discovered') progressLabel.textContent = `${state.discovered} hosts found; preparing warning + verification…`;
+  else if (state.phase === 'checking') {
+    const host = state.hostname ? ` · ${state.hostname}` : '';
+    const phase = state.hostPhase === 'verification'
+      ? 'Verification'
+      : state.hostPhase === 'verified'
+        ? 'Verified'
+        : state.hostPhase === 'checked'
+          ? 'Not verified · next host'
+          : 'Warning';
+    progressLabel.textContent = `${phase}${host} · Batch ${state.batch}/${state.batches} · ${state.batchCompleted || 0}/${state.batchTotal || 0}`;
+  }
   else if (state.phase === 'complete') progressLabel.textContent = `Complete · ${state.checked || 0} hosts checked`;
   else if (state.phase === 'cancelled') progressLabel.textContent = `Cancelled · ${state.checked || 0} hosts checked`;
   else if (state.phase === 'failed') progressLabel.textContent = 'Scan failed.';
@@ -98,11 +111,20 @@ document.querySelector('#download-csv').addEventListener('click', () => {
   if (currentData) exportCsv(currentData);
 });
 
+function syncActiveCheckUi() {
+  if (!activeCheckInput) return;
+  if (stopOnCandidateInput) stopOnCandidateInput.disabled = !activeCheckInput.checked;
+  if (allBatchesInput) allBatchesInput.disabled = !activeCheckInput.checked;
+  if (!activeCheckInput.checked) {
+    showNotice('Active checks are off. The next scan will only list discovered hosts and will not contact them.');
+  } else if (notice.textContent.startsWith('Active checks are off.')) {
+    notice.hidden = true;
+  }
+}
+
 if (activeCheckInput && stopOnCandidateInput) {
-  activeCheckInput.addEventListener('change', () => {
-    stopOnCandidateInput.disabled = !activeCheckInput.checked;
-    if (allBatchesInput) allBatchesInput.disabled = !activeCheckInput.checked;
-  });
+  activeCheckInput.addEventListener('change', syncActiveCheckUi);
+  syncActiveCheckUi();
 }
 
 if (cancelButton) {
@@ -119,7 +141,8 @@ if (cancelButton) {
 
 function matchesCheckFilter(item) {
   const check = item.check || {};
-  if (activeFilterMode === 'candidates' && !(check.affectedCandidate === true && check.phpVersion)) return false;
+  if (activeFilterMode === 'candidates' && check.verifiedCandidate !== true) return false;
+  if (activeFilterMode === 'warnings' && check.warning !== true) return false;
   if (activeFilterMode === 'php' && !check.phpPresent) return false;
   if (activeFilterMode === '200' && check.status !== 200) return false;
   if (activeFilterMode === '403' && check.status !== 403) return false;
@@ -146,19 +169,14 @@ function renderChecksRows(data) {
     const check = item.check || {};
     const row = document.createElement('tr');
     const status = Number.isInteger(check.status) ? `${String(check.protocol || 'http').toUpperCase()} ${check.status}` : check.error || 'No response';
-    const php = check.phpVersion || (check.phpPresent ? 'PHP detected; version hidden' : 'No PHP signal');
+    const php = check.phpVersion || (check.phpPresent ? 'PHP, version hidden' : '—');
     const protocol = check.protocol === 'http' ? 'http' : 'https';
-    const httpEvidence = (check.evidence || [])
-      .map((entry) => `${String(entry.protocol || '').toUpperCase()} ${entry.status ?? '—'} · GET ${entry.path}${entry.location ? ` → ${entry.location}` : ''}${entry.tlsError ? ` (HTTPS fallback: ${entry.tlsError})` : ''}`)
-      .join(' · ');
-    const phpEvidence = check.versionEvidence || (check.evidence || []).find((entry) => entry.phpPresent);
-    const fixTag = check.php2ShellFix === 'present'
-      ? ' · Fix marker present'
-      : check.php2ShellFix === 'absent' ? ' · Fix marker absent' : '';
-    const phpDetails = phpEvidence
-      ? `GET ${phpEvidence.path}${phpEvidence.versionSource || phpEvidence.source ? ` · ${phpEvidence.versionSource || phpEvidence.source}` : ' · PHP signal'}${fixTag}`
-      : `No PHP version evidence${fixTag}`;
-    row.innerHTML = `<td><a class="host-link" href="${protocol}://${escapeText(item.hostname)}/" target="_blank" rel="noopener noreferrer">${escapeText(item.hostname)} ↗</a></td><td>${escapeText(status)}<small class="evidence-paths">${escapeText(httpEvidence || 'No HTTP response evidence')}</small></td><td>${escapeText(php)}<small class="evidence-paths">${escapeText(phpDetails)}</small></td><td>${escapeText(check.assessment || 'Not checked')}</td>`;
+    const result = check.verifiedCandidate
+      ? 'Verified candidate'
+      : check.warning
+        ? (check.verificationReason || 'Warning not verified')
+        : (check.assessment || 'Not checked');
+    row.innerHTML = `<td><a class="host-link" href="${protocol}://${escapeText(item.hostname)}/" target="_blank" rel="noopener noreferrer">${escapeText(item.hostname)} ↗</a></td><td>${escapeText(status)}</td><td>${escapeText(php)}</td><td>${escapeText(result)}</td>`;
     checksBody.append(row);
   }
   if (!filtered.length) {
@@ -171,6 +189,20 @@ function renderChecksRows(data) {
 if (checksFilterInput) {
   checksFilterInput.addEventListener('input', () => {
     if (currentData) renderChecksRows(currentData);
+  });
+}
+
+if (inventoryFilterInput) {
+  inventoryFilterInput.addEventListener('input', () => {
+    inventoryVisible = 50;
+    if (currentData) render(currentData, { streaming: false });
+  });
+}
+
+if (inventoryMoreButton) {
+  inventoryMoreButton.addEventListener('click', () => {
+    inventoryVisible += 50;
+    if (currentData) render(currentData, { streaming: false });
   });
 }
 
@@ -187,12 +219,16 @@ function render(data, { streaming = false } = {}) {
   const suffixSearch = data.scopeType === 'publicSuffix';
   const activeScan = data.activeCheck === true;
   if (footerSources) footerSources.textContent = suffixSearch ? 'Shodan CTL + crt.sh' : 'Shodan CTL + crt.name';
-  document.querySelector('#result-eyebrow').textContent = !activeScan ? 'DISCOVERED HOSTS' : 'AFFECTED CANDIDATES';
+  document.querySelector('#result-eyebrow').textContent = !activeScan ? 'DISCOVERED HOSTS' : 'SCAN RESULT';
   document.querySelector('#result-domain').textContent = data.domain;
+  const stats = data.stats || {};
+  const warnings = (data.checks || []).filter((item) => item.check?.warning === true && item.check?.verifiedCandidate !== true);
   document.querySelector('#result-count').textContent = !activeScan
     ? (suffixSearch ? `SAMPLE ${data.findings.length}/${data.stats.discoveredHostnames}` : `${data.findings.length} HOST${data.findings.length === 1 ? '' : 'S'}`)
-    : `${data.findings.length} CANDIDATE${data.findings.length === 1 ? '' : 'S'}`;
-  document.querySelector('#result-summary').textContent = data.summary;
+    : `${data.findings.length} CONFIRMED · ${warnings.length} POTENTIAL`;
+  document.querySelector('#result-summary').textContent = !activeScan
+    ? `${stats.discoveredHostnames ?? data.findings.length} hosts found. No hosts were contacted.`
+    : `Checked ${stats.checkedHosts ?? 0} of ${stats.discoveredHostnames ?? 0} hosts. Confirmed candidates: ${data.findings.length}. Potentially vulnerable: ${warnings.length}. A version banner alone is not confirmed.`;
   const targetPanel = document.querySelector('#target-assessment');
   const target = data.targetAssessment;
   targetPanel.hidden = !target;
@@ -201,32 +237,34 @@ function render(data, { streaming = false } = {}) {
     const verdict = document.querySelector('#target-verdict');
     verdict.textContent = target.label;
     verdict.dataset.state = target.verdict;
-    document.querySelector('#target-http').textContent = Number.isInteger(target.httpStatus) ? String(target.httpStatus) : '—';
-    document.querySelector('#target-php').textContent = target.phpVersion || 'Not disclosed';
-    const targetDetails = [];
-    if (target.versionSource) targetDetails.push(target.versionSource);
-    if (target.evidence) targetDetails.push(target.evidence);
-    if (target.endpoint) targetDetails.push(`GET ${target.endpoint}`);
-    document.querySelector('#target-source').textContent = targetDetails.join(' · ');
-    document.querySelector('#target-note').textContent = target.verdict === 'confirmed_vulnerable'
-      ? 'A full exposed phpinfo Core table lacks the PHP2Shell fix marker and the reported version is affected. Remove public phpinfo and patch the runtime.'
+    document.querySelector('#target-note').textContent = target.verdict === 'verified_exposed'
+      ? 'phpinfo confirmed the affected version and the fix marker is absent.'
       : target.verdict === 'confirmed_patched'
-        ? 'The PHP2Shell fix marker is present in exposed phpinfo output, including possible vendor backports. Verify the runtime serving the application.'
-        : target.verdict === 'potentially_affected'
-          ? 'The disclosed version is below the fixed release. Verify the installed package and vendor backports.'
+        ? 'The fix marker is present. This host is not a candidate.'
+        : target.verdict === 'warning_unverified'
+          ? (target.evidence || 'The warning did not pass verification.')
           : target.verdict === 'fixed_release'
-            ? 'The disclosed version is at or above the fixed release; confirm the installed package on the host.'
-            : target.verdict === 'unknown'
-              ? 'The response does not provide enough version evidence to determine exposure.'
-              : target.message || 'No direct version assessment is available.';
+            ? 'The disclosed version is at or above the fixed release.'
+            : target.message || 'Not enough evidence to raise a warning.';
   }
-  const stats = data.stats || {};
-  document.querySelector('#stats').textContent = !activeScan
-    ? `Found: ${stats.discoveredHostnames ?? 0} · Sample: ${stats.sampledHostnames ?? 0} · HTTP probes: 0`
-    : `Found: ${stats.discoveredHostnames ?? 0} · Checked: ${stats.checkedHosts ?? 0} (${stats.batches ?? 0} batch${stats.batches === 1 ? '' : 'es'}) · 200: ${stats.http200Count ?? 0} · 403: ${stats.http403Count ?? 0} · Other: ${stats.otherHttpCount ?? 0} · No response: ${stats.noResponseCount ?? 0} · PHP: ${stats.phpDetectedCount ?? 0} · Versions: ${stats.versionDetectedCount ?? 0} · Fixed: ${stats.patchedCount ?? 0} · Unknown: ${stats.unknownCount ?? 0}`;
+  const warningPanel = document.querySelector('#warning-panel');
+  const warningRows = document.querySelector('#warning-rows');
+  warningPanel.hidden = !activeScan || warnings.length === 0;
+  warningRows.replaceChildren();
+  for (const item of warnings) {
+    const check = item.check || {};
+    const card = document.createElement('article');
+    card.className = 'warning-card';
+    const protocol = check.protocol === 'http' ? 'http' : 'https';
+    card.innerHTML = `<a class="host-link" href="${protocol}://${escapeText(item.hostname)}/" target="_blank" rel="noopener noreferrer">${escapeText(item.hostname)} ↗</a><p>PHP ${escapeText(check.warningVersion || check.phpVersion || 'unknown')} · Potentially vulnerable. ${escapeText(check.verificationReason || 'phpinfo did not confirm the missing fix marker.')} Verify on the host with php -i.</p>`;
+    warningRows.append(card);
+  }
   const body = document.querySelector('#rows');
   body.replaceChildren();
-  for (const finding of data.findings) {
+  const inventoryQuery = (inventoryFilterInput?.value || '').trim().toLowerCase();
+  const visibleFindings = data.findings.filter((finding) => !inventoryQuery || String(finding.hostname).toLowerCase().includes(inventoryQuery));
+  const page = visibleFindings.slice(0, inventoryVisible);
+  for (const finding of page) {
     const row = document.createElement('tr');
     const check = finding.check;
     const status = check ? (check.status ? String(check.status) : escapeText(check.error || 'No response')) : '<span class="passive">NOT CHECKED</span>';
@@ -239,41 +277,34 @@ function render(data, { streaming = false } = {}) {
     row.innerHTML = `<td><a class="host-link" href="${protocol}://${escapeText(finding.hostname)}/" target="_blank" rel="noopener noreferrer">${escapeText(finding.hostname)} ↗</a></td><td>${finding.sources.map((source) => `<span class="source-tag">${escapeText(source)}</span>`).join('')}</td><td>${escapeText(finding.firstSeen || '—')}</td><td>${status}</td><td>${php}</td>`;
     body.append(row);
   }
-  document.querySelector('#empty').hidden = data.findings.length > 0;
+  const showInventory = !activeScan || data.findings.length > 0;
+  document.querySelector('#inventory-toolbar').hidden = !showInventory || data.findings.length < 8;
+  document.querySelector('#results-table').hidden = !showInventory;
+  if (activeScan && data.findings.length === 0) {
+    document.querySelector('#results-table').hidden = true;
+    document.querySelector('#inventory-toolbar').hidden = true;
+  }
+  const inventoryCount = document.querySelector('#inventory-count');
+  if (inventoryCount) inventoryCount.textContent = `${page.length}/${visibleFindings.length} shown`;
+  if (inventoryMoreButton) inventoryMoreButton.hidden = !showInventory || page.length >= visibleFindings.length;
+  document.querySelector('#empty').hidden = visibleFindings.length > 0;
   document.querySelector('#empty').textContent = activeScan
-    ? (stats.checkedHosts === 0 && data.errors.length
-      ? 'Discovery returned no hosts; no probes ran.'
-      : streaming
-        ? `No affected candidates yet in ${stats.checkedHosts ?? 0} checked hosts; continuing…`
-        : `No disclosed affected versions in ${stats.checkedHosts ?? 0} checked hosts. See probe evidence for HTTP results.`)
+    ? (streaming ? 'No verified candidates yet.' : 'No verified candidates.')
     : suffixSearch
       ? (data.errors.length ? 'CT source unavailable; no hosts returned.' : 'No hosts returned for this suffix.')
       : 'No hosts discovered.';
   const checksPanel = document.querySelector('#checks-panel');
   checksPanel.hidden = !activeScan || data.checks.length === 0;
-  if (!streaming && activeScan && data.findings.length === 0 && data.checks.length > 0) {
-    checksPanel.open = true;
-  }
-  document.querySelector('#checks-summary').textContent = checksPanel.open
-    ? `${data.findings.length ? `${data.findings.length} candidate${data.findings.length === 1 ? '' : 's'}` : 'No candidates'} · ${data.checks.length} host results`
-    : `Probe evidence (${data.checks.length}) · expand for host results`;
+  if (activeScan && data.checks.length) checksPanel.open = warnings.length > 0 && data.findings.length === 0;
+  document.querySelector('#checks-summary').textContent = `Host details (${data.checks.length})`;
   renderChecksRows(data);
 
   const errorBox = document.querySelector('#source-errors');
   errorBox.hidden = data.errors.length === 0;
-  errorBox.textContent = data.errors.map((item) => `${item.source}: ${item.message}`).join(' · ');
-  const cves = document.querySelector('#cves');
-  cves.replaceChildren();
-  for (const cve of data.cves) {
-    const link = document.createElement('a');
-    link.className = 'cve-card';
-    link.href = cve.url;
-    link.target = '_blank';
-    link.rel = 'noopener noreferrer';
-    link.innerHTML = `<strong>${escapeText(cve.id)} ↗</strong><span>${escapeText(cve.label)}</span>`;
-    cves.append(link);
-  }
-  document.querySelector('#queried-at').textContent = `${new Date(data.queriedAt).toLocaleString('en-GB')} · ${activeScan ? 'BOUNDED HTTP FINGERPRINT' : 'PASSIVE DISCOVERY'}${data.cancelled ? ' · CANCELLED (PARTIAL)' : ''}`;
+  errorBox.textContent = data.errors.length === 1
+    ? `${data.errors[0].source} was unavailable.`
+    : 'Some discovery sources were unavailable.';
+  document.querySelector('#queried-at').textContent = `${new Date(data.queriedAt).toLocaleString('en-GB')}${data.cancelled ? ' · cancelled' : ''}`;
   results.hidden = false;
 }
 
@@ -289,9 +320,8 @@ function finishScanUi() {
   if (cancelButton) cancelButton.disabled = false;
 }
 
-function showSourceNotices(data) {
-  if (data.errors?.length === 2) showNotice('Both CT sources failed. The entered domain was still checked; source errors are shown.');
-  else if (data.errors?.length) showNotice('One CT source failed; partial results are shown.');
+function showSourceNotices() {
+  notice.hidden = true;
 }
 
 form.addEventListener('submit', async (event) => {
@@ -302,6 +332,8 @@ form.addEventListener('submit', async (event) => {
 
   results.hidden = true;
   notice.hidden = true;
+  inventoryVisible = 50;
+  if (inventoryFilterInput) inventoryFilterInput.value = '';
   progressPanel.hidden = false;
   progressLabel.textContent = activeCheck ? 'Starting scan…' : 'Querying CT sources…';
   progressCount.textContent = '';
@@ -374,7 +406,10 @@ form.addEventListener('submit', async (event) => {
       finishScanUi();
     };
   } catch (error) {
-    showNotice(error.message || 'Connection error.', true);
+    const raw = error?.message || 'Connection error.';
+    showNotice(raw === 'Failed to fetch'
+      ? 'Cannot reach the local PHP2Shell server. Start it with npm start and open http://127.0.0.1:3000.'
+      : raw, true);
     finishScanUi();
   }
 });

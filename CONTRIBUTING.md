@@ -7,7 +7,7 @@ Thanks for helping improve PHP2Shell Exposure Check. Contributions should keep t
 - Open an issue for substantial changes so the approach can be discussed before implementation.
 - For small fixes, a pull request is fine; explain the problem and the intended behavior.
 - Do not include real organization hostnames, IP addresses, scan output, credentials, or other sensitive data in issues, tests, screenshots, or fixtures. Use reserved examples such as `example.com`.
-- Do not add exploit payloads, intrusive probes, redirect following, or behavior that expands scans beyond the documented limits.
+- Do not add exploit payloads, intrusive probes, or behavior that expands scans beyond the documented limits. Same-site redirect following is allowed only as documented in the README.
 
 ## Local development
 

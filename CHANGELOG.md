@@ -4,9 +4,22 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- Live checks now run a warning phase, then a verification phase, one host at a time. A disclosed affected version only raises a warning. A host is listed as a candidate only after complete phpinfo matches that version and lacks `memory_hard_limit_percent`. Failed verification discards the host and the scan continues.
+- PHP 8.6 and later are classified as at/above the fixed release for CVE-2026-109618 and CVE-2026-109619.
+
 ### Improved
 - Cap live scans at 90 randomly selected unique hosts by default to prevent large hostname inventories from running indefinitely.
 - Add an explicit UI/CLI path to continue through all discovered hosts when needed.
+- Tighten phpinfo detection so ordinary pages that mention "PHP Version" and "Core" are not treated as phpinfo.
+- UI copy, progress, and filters now distinguish warnings from verified candidates.
+
+### Fixed
+- Re-read `/` with a larger cap during verification so homepage phpinfo is not missed after the 8 KB warning-phase cap.
+- Follow one same-host phpinfo redirect during verification so `/phpinfo.php` → `/phpinfo.php/` can still be verified.
+- Follow `www` to bare-host redirects, and the reverse, so verification can reach phpinfo on the canonical hostname.
+- Follow up to eight same-site redirects, check phpinfo under the landed directory, parse text phpinfo, and require a complete Core table before treating the fix marker as absent.
+- Show potentially vulnerable hosts separately from confirmed candidates, retry a failed CT source once, and raise the live request timeout to 10 seconds.
 
 ## [0.5.0] - 2026-11-14
 

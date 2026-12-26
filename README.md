@@ -6,7 +6,7 @@
 
 Open-source blue-team PHP2Shell exposure triage. Discover hostnames from certificate-transparency data and assess HTTP evidence for vulnerable PHP runtimes.
 
-It reports **affected candidates** when disclosed version evidence is below a fixed release. For the exact registrable domain, it also checks exposed `phpinfo()` output for the PHP2Shell fix marker. A complete Core table without that marker plus an affected version is strong exposure evidence; a version alone remains a candidate because vendor backports can change the result. Hidden versions and server-side configuration can still make remote results inconclusive. The fix-marker method follows the non-invasive approach documented by [PHP2Shell-Check](https://github.com/covertswarmlabs/PHP2Shell-Check).
+Each live host is checked in two phases. The **warning** phase raises a warning when a disclosed version is below a fixed release. The **verification** phase then fetches exposed `phpinfo()` output and requires a matching affected version plus a complete Core table without the PHP2Shell fix marker. Only hosts that pass verification are listed as confirmed candidates. A disclosed affected version without phpinfo is listed as potentially vulnerable, matching the public PHP2Shell-Check grading: a version banner alone never confirms the missing fix. If verification fails, the scan continues with the next host. The fix-marker method follows the non-invasive approach documented by [PHP2Shell-Check](https://github.com/covertswarmlabs/PHP2Shell-Check).
 
 ## Demo
 
@@ -64,10 +64,10 @@ Options:
 - Registrable domains are discovered through **Shodan CTL** and **crt.name**. Public suffixes use **Shodan CTL** and **crt.sh**. A working source can still return results when another source fails; source errors are included in the response.
 - Shodan CTL hostnames are selected first for live checks. For registrable domains, the queried domain is also included in the first batch; remaining slots use CTL hosts before fallback sources.
 - Live checks run by default. Each scan selects up to 30 unique hosts per batch and checks at most 90 random hosts by default. A host is removed from the pool once selected, so it is never probed twice. The UI can continue beyond 90 hosts with its explicit slower-scan option; the CLI can use `--all-batches` or set another limit with `--max-batches <n>`.
-- Checks use `GET` requests over HTTPS, falling back to HTTP if the HTTPS root request fails (and recording the TLS failure reason in probe evidence). The exact registrable domain also checks `/phpinfo.php` and `/info.php` for the fix marker; other hosts use version fingerprinting and PHP presence signals.
-- Requests do not follow redirects (while recording `Location` headers on 3xx responses) and have a 4-second timeout. Responses are capped at 8 KB, except the two exact-domain `phpinfo()` checks, capped at 256 KB. DNS results that include non-public addresses are skipped.
-- The exact-domain result separates a detected patch marker, a version-based affected candidate, and an inconclusive result. The scanner does not send exploit or behavioral probes; a hidden runtime requires host-side verification.
-- The main table contains only affected candidates. Per-host probe evidence includes response status, protocol, checked paths, redirect targets, TLS fallback errors, PHP signals, version source, and assessment, with search and status filters plus JSON and CSV exports.
+- Checks use `GET` requests over HTTPS, falling back to HTTP if the HTTPS root request fails (and recording the TLS failure reason in probe evidence). Hosts are processed one at a time: the warning phase checks `/` (and a random `.php` path if the version is hidden), then verification re-reads the landed page, `/phpinfo.php`, `/info.php`, and the same phpinfo names under the landed directory, with a 2 MB cap, when a warning is issued, PHP is present, or the exact registrable domain is checked for the fix marker.
+- Warning and verification requests follow up to eight same-site redirects: the same hostname, or its `www` counterpart. That lets a chain such as HTTPS → HTTP `www` → HTTPS → trailing slash still be verified. Redirects to any other hostname are recorded and not followed. Requests have a 10-second timeout. Warning-phase responses are capped at 8 KB. DNS results that include non-public addresses are skipped. Confirmed candidates still require complete phpinfo without `memory_hard_limit_percent`. A disclosed affected version without phpinfo is listed as potentially vulnerable, not as a confirmed candidate.
+- The exact-domain result separates a detected patch marker, a verified candidate, an unverified warning, and an inconclusive result. The scanner does not send exploit or behavioral probes.
+- The main table contains only verified candidates. Unverified warnings stay in probe evidence. Per-host probe evidence includes response status, protocol, checked paths, redirect targets, TLS fallback errors, PHP signals, version source, verification result, and assessment, with search and status filters plus JSON and CSV exports.
 - CT source responses are cached in process memory for 30 minutes (up to 64 entries). Live HTTP checks are performed on every scan.
 
 The server binds to `127.0.0.1` by default. API requests must use a loopback `Host` and, when present, a matching same-origin `Origin`; this helps prevent other websites from triggering scans through a local browser. The existing rate limit and public-address checks also apply. No token or domain allowlist is required, and the API does not verify domain ownership. Only scan systems you are authorized to assess. Do not expose the service beyond localhost without adding a suitable network access control.
@@ -109,7 +109,7 @@ Request body:
 
 The response includes:
 
-- `findings`: affected candidates during live checks, or a discovery sample in passive public-suffix mode
+- `findings`: verified candidates during live checks, or a discovery sample in passive public-suffix mode
 - `checks`: per-host live-check results and evidence
 - `stats`: discovery and probe counts
 - `errors`: unavailable CT sources, if any
@@ -127,8 +127,9 @@ The current fixed releases used by the classifier are:
 | 8.3 | 8.3.36 |
 | 8.4 | 8.4.27 |
 | 8.5 | 8.5.12 |
+| 8.6 | 8.6.0 (fix included at release) |
 
-Older branches are treated as candidates with vendor backport status unknown. Verify the installed package with its vendor. See the [PHP security advisory](https://www.php.net/archive/2026.php#2026-10-21-5), [CVE-2026-109618](https://www.cve.org/CVERecord?id=CVE-2026-109618), and [CVE-2026-109619](https://www.cve.org/CVERecord?id=CVE-2026-109619).
+Older branches raise a warning with vendor backport status unknown; they become candidates only after phpinfo verification. See the [PHP security advisory](https://www.php.net/archive/2026.php#2026-10-21-5), [CVE-2026-109618](https://www.cve.org/CVERecord?id=CVE-2026-109618), and [CVE-2026-109619](https://www.cve.org/CVERecord?id=CVE-2026-109619).
 
 ## Tests
 
@@ -136,7 +137,7 @@ Older branches are treated as candidates with vendor backport status unknown. Ve
 npm test
 ```
 
-The test suite covers domain normalization, CT parsing, PHP version classification, HTTP 200/403 handling, CT caching, batch limits, candidate filtering, and rejection of non-public IP addresses. GitHub Actions runs it on Node.js 20, 22, and 24 for pushes and pull requests.
+The test suite covers domain normalization, CT parsing, PHP version classification, HTTP 200/403 handling, CT caching, batch limits, warning-then-verify candidate filtering, and rejection of non-public IP addresses. GitHub Actions runs it on Node.js 20, 22, and 24 for pushes and pull requests.
 
 ## Contributing
 

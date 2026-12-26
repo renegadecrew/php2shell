@@ -153,7 +153,11 @@ function formatTxtReports(reports) {
         const check = item.check || {};
         const status = Number.isInteger(check.status) ? `${String(check.protocol || 'http').toUpperCase()}:${check.status}` : (check.error || 'NO_RESPONSE');
         const php = check.phpVersion || (check.phpPresent ? 'PHP_HIDDEN' : '-');
-        const flag = check.affectedCandidate && check.phpVersion ? 'CANDIDATE' : (check.php2ShellFix === 'present' ? 'PATCHED' : 'INFO');
+        const flag = check.verifiedCandidate === true
+          ? 'CANDIDATE'
+          : check.warning === true
+            ? 'WARNING'
+            : (check.php2ShellFix === 'present' || check.verification === 'patched' ? 'PATCHED' : 'INFO');
         lines.push(`${report.domain}\t${item.hostname}\t${flag}\t${status}\t${php}\t${check.assessment || '-'}`);
       }
     } else {
