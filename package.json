@@ -30,6 +30,6 @@
     "node": ">=20"
   },
   "dependencies": {
-    "tldts": "^7.6.9"
+    "tldts": "^7.6.10"
   }
 }
